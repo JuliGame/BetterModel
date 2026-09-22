@@ -61,7 +61,6 @@ public final class BoneIKSolver {
         if (chain.isEmpty()) return;
         Collections.reverse(chain);
         var first = chain.getFirst();
-        var endpoint = modelPosition(locator, first);
         var references = new Vector3f[chain.size()];
         for (int i = 0; i < chain.size(); i++) {
             references[i] = modelPosition(
@@ -69,7 +68,7 @@ public final class BoneIKSolver {
                 first
             ).sub(modelPosition(chain.get(i), first));
         }
-        locators.put(locator, new IKChain(chain.toArray(RenderedBone[]::new), endpoint, references));
+        locators.put(locator, new IKChain(chain.toArray(RenderedBone[]::new), references));
     }
 
     private static @NotNull Vector3f modelPosition(@NotNull RenderedBone bone, @NotNull RenderedBone reference) {
@@ -99,7 +98,6 @@ public final class BoneIKSolver {
                 value.cache.lengths,
                 value.cache.bestPositions,
                 value.cache.bestEndpoint,
-                value.endpoint,
                 value.references,
                 locator.state(uuid).after().position().get(value.cache.destination)
                     .add(locator.root.group.getPosition())
@@ -110,17 +108,15 @@ public final class BoneIKSolver {
 
     private record IKChain(
         @NotNull RenderedBone[] bones,
-        @NotNull Vector3f endpoint,
         @NotNull Vector3f[] references,
         @NotNull IKCache cache
     ) {
 
         private IKChain(
             @NotNull RenderedBone[] bones,
-            @NotNull Vector3f endpoint,
             @NotNull Vector3f[] references
         ) {
-            this(bones, endpoint, references, new IKCache(bones.length));
+            this(bones, references, new IKCache(bones.length));
         }
 
         private @NotNull RenderedBone first() {
@@ -161,7 +157,6 @@ public final class BoneIKSolver {
         float[] lengths,
         @NotNull Vector3f[] bestPositions,
         @NotNull Vector3f bestEndpoint,
-        @NotNull Vector3f endpoint,
         @NotNull Vector3f[] references,
         @NotNull Vector3f target
     ) {
@@ -175,8 +170,8 @@ public final class BoneIKSolver {
             var after = bones[i + 1];
             lengths[i] = before.position().distance(after.position());
         }
-        var last = bones[bones.length - 1];
-        lengths[bones.length - 1] = last.position().distance(endpoint);
+        // Rest length: the animated tip position lives in a different frame than any rest position.
+        lengths[bones.length - 1] = references[bones.length - 1].length();
         var bestDistance = Float.POSITIVE_INFINITY;
         var lastDistance = Float.POSITIVE_INFINITY;
         var solvedEndpoint = new Vector3f();
@@ -216,10 +211,13 @@ public final class BoneIKSolver {
             bones[i].position().set(bestPositions[i]);
         }
         var rotCache = new Quaternionf();
+        var fromCache = new Vector3f();
         for (int i = 0; i < bones.length; i++) {
             var current = bones[i];
 
-            var from = references[i];
+            // The rest direction has to be moved into the bone's current frame, or the rotation
+            // this bone already accumulated from its parents gets applied a second time.
+            var from = references[i].rotate(current.rotation(), fromCache);
             var to = (i + 1 < bones.length ? bones[i + 1].position() : bestEndpoint)
                 .sub(current.position(), vecCache);
             if (from.lengthSquared() < MathUtil.VECTOR_COMPARISON_EPSILON_SQ
