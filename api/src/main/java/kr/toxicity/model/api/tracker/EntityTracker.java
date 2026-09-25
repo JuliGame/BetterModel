@@ -74,6 +74,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
     private volatile Predicate<PlatformPlayer> spawnCondition = p -> markForSpawn.isEmpty() || markForSpawn.contains(p.uuid());
 
     private final EntityBodyRotator bodyRotator;
+    private volatile boolean everAlive;
     private EntityHideOption hideOption = EntityHideOption.DEFAULT;
 
     private volatile PlatformLocation location;
@@ -162,7 +163,16 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
 
     @Override
     public @NotNull ModelRotation rotation() {
-        return sourceEntity().dead() ? pipeline.getRotation() : super.rotation();
+        if (!sourceEntity().dead()) {
+            everAlive = true;
+            return super.rotation();
+        }
+        // Freezing at the last rendered rotation is only meaningful for an entity that died on us.
+        // An entity that was never alive here has no last rotation to freeze at - the pipeline still
+        // holds INVALID, and since the pipeline skips a rotation equal to the one it already has,
+        // returning it would lock this model's rotation to INVALID forever. Packet-based NPCs are
+        // permanently dead by this check (never added to a level), so keep following them instead.
+        return everAlive ? pipeline.getRotation() : super.rotation();
     }
 
     /**
