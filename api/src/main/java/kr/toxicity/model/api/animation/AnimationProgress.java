@@ -69,13 +69,19 @@ public interface AnimationProgress extends Timed {
 
     /**
      * Converts this progress to empty progress at the same time.
+     * <p>
+     * The keyframe timing is kept so that a bone without its own animator stays in sync with the
+     * animation, but the rotation mode is not: this progress becomes the empty animator of a whole
+     * animation, shared by every bone that has no animator of its own, and it is built from an
+     * arbitrary donor bone. Carrying the donor's global rotation over would drop the parent
+     * rotation of unrelated bones.
      *
      * @return an empty progress
      * @since 2.0.0
      */
     default @NotNull AnimationProgress toEmpty() {
         var time = time();
-        return time <= 0 ? EMPTY : empty(time, skipInterpolation(), globalRotation());
+        return time <= 0 ? EMPTY : empty(time, skipInterpolation(), false);
     }
 
     /**
@@ -119,7 +125,7 @@ public interface AnimationProgress extends Timed {
 
         @Override
         public @NotNull AnimationProgress toEmpty() {
-            return this;
+            return globalRotation ? new EmptyProgress(time, skipInterpolation, false) : this;
         }
     }
 }
