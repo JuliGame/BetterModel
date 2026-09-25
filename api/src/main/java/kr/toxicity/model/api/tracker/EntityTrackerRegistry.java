@@ -431,12 +431,17 @@ public final class EntityTrackerRegistry {
 
     /**
      * Loads trackers from a stream of data.
+     * <p>
+     * Data of a model that already has a live tracker is skipped: this load is lazy, so it can run
+     * long after an API caller created and configured that tracker, and recreating it would drop
+     * the state the caller set (running animations are not part of {@link TrackerData}).
      *
      * @param stream the data stream
      * @since 1.15.2
      */
     public void load(@NotNull Stream<TrackerData> stream) {
-        stream.forEach(parsed -> BetterModel.model(parsed.id()).ifPresent(model -> model.create(entity, parsed.modifier(), parsed::applyAs)));
+        stream.filter(parsed -> !trackerMap.containsKey(parsed.id()))
+            .forEach(parsed -> BetterModel.model(parsed.id()).ifPresent(model -> model.create(entity, parsed.modifier(), parsed::applyAs)));
         save();
     }
 
