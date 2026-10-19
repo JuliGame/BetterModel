@@ -136,6 +136,9 @@ class NMSImpl : NMS {
         private val connection = player.handle.connection
         private val uuid = player.uniqueId
         private val base = adapt(player.wrap())
+        // ids sent to this client as fake ITEM_DISPLAY hitboxes. Level lookup races removal, so the ArmorStand data would leak (field 9 crash).
+        // ponytail: netty event loop only, no sync needed; ints of hitboxes never removed (world change) live until quit
+        private val hitBoxIds = HashSet<Int>()
 
         init {
             val pipeline = getConnection(connection).channel.pipeline()
@@ -188,7 +191,10 @@ class NMSImpl : NMS {
                 })
                 is ClientboundAddEntityPacket -> {
                     val entity = id.toPlayerEntity() ?: return this
-                    if (entity is HitBox) return entity.toFakeAddPacket()
+                    if (entity is HitBox) {
+                        hitBoxIds += id
+                        return entity.toFakeAddPacket()
+                    }
                     val wrap = entity.bukkitEntity.wrap()
                     BetterModel.registry(wrap).ifPresent {
                         wrap.taskLater(1) {
@@ -197,6 +203,7 @@ class NMSImpl : NMS {
                     }
                 }
                 is ClientboundRemoveEntitiesPacket -> {
+                    entityIds.forEach(IntConsumer { hitBoxIds -= it })
                     entityIds
                         .asSequence()
                         .mapNotNull map@ {
@@ -213,7 +220,8 @@ class NMSImpl : NMS {
                         return it.mountPacket(it.entity().handle() as? Entity ?: return this, array = passengers)
                     }
                 }
-                is ClientboundUpdateAttributesPacket if entityId.toPlayerEntity() is HitBox -> return null
+                is ClientboundUpdateAttributesPacket if entityId in hitBoxIds || entityId.toPlayerEntity() is HitBox -> return null
+                is ClientboundSetEntityDataPacket if id in hitBoxIds -> return ClientboundSetEntityDataPacket(id, hitBoxData)
                 is ClientboundSetEntityDataPacket -> id.toRegistry {
                     return ClientboundSetEntityDataPacket(id, hitBoxData)
                 }?.let { registry ->
