@@ -11,6 +11,7 @@ import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.animation.AnimationOverrideState;
 import kr.toxicity.model.api.animation.RunningAnimation;
 import kr.toxicity.model.api.bone.*;
+import kr.toxicity.model.api.data.blueprint.BlueprintElement;
 import kr.toxicity.model.api.manager.PlayerManager;
 import kr.toxicity.model.api.nms.AnimationBundler;
 import kr.toxicity.model.api.nms.HitBox;
@@ -105,6 +106,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
             .peek(bone -> bone.locator(ikSolver))
             .filter(rb -> rb.getDisplay() != null)
             .count();
+        cullingScale(1F);
     }
 
     /**
@@ -310,6 +312,43 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
         var vec = new Vector3f();
         var supplier = FunctionUtil.throttleTick(() -> movement.apply(vec));
         forEach(b -> b.defaultPosition(supplier));
+    }
+
+    /**
+     * Sizes the client culling box of every display to cover the whole model at the given scale.
+     *
+     * <p>All bones share the box because displays sit at the model origin and only their
+     * transformation moves them. Models without cubes above the origin stay unculled.</p>
+     *
+     * @param scale the model scale
+     * @since 3.5.1
+     */
+    public void cullingScale(float scale) {
+        var radius = 0F;
+        var height = 0F;
+        var bottom = 0F;
+        for (var bone : flattenBones) {
+            if (!(bone.getGroup().getParent() instanceof BlueprintElement.Group group)) continue;
+            for (var element : group.children()) {
+                if (!(element instanceof BlueprintElement.Cube cube)) continue;
+                var from = cube.from().toBlockScale();
+                var to = cube.to().toBlockScale();
+                radius = Math.max(radius, (float) Math.hypot(
+                    Math.max(Math.abs(from.x()), Math.abs(to.x())),
+                    Math.max(Math.abs(from.z()), Math.abs(to.z()))
+                ));
+                height = Math.max(height, Math.max(from.y(), to.y()));
+                bottom = Math.min(bottom, Math.min(from.y(), to.y()));
+            }
+        }
+        // The box starts at the origin and the client only inflates it by 0.5, so models reaching
+        // further below their feet stay unculled instead of popping in.
+        var culled = bottom * scale >= -0.5F;
+        // ponytail: the 1.5 margin is for animations reaching past the rest pose; raise it if a
+        // boss attack pops in.
+        var width = culled ? 3F * Math.max(radius, height / 2F) * scale : 0F;
+        var boxHeight = culled ? 1.5F * height * scale : 0F;
+        forEach(bone -> bone.applyAtDisplay(BonePredicate.TRUE, display -> display.cullingSize(width, boxHeight)));
     }
 
     /**

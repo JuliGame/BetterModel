@@ -147,6 +147,13 @@ internal class ModelDisplayImpl(
         }
     }
 
+    override fun cullingSize(width: Float, height: Float) {
+        entityDataLock.accessToLock {
+            display.width = width
+            display.height = height
+        }
+    }
+
     override fun shadowRadius(radius: Float) {
         entityDataLock.accessToLock {
             display.shadowRadius = radius

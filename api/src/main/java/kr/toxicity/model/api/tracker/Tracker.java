@@ -267,6 +267,7 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
      */
     public void scaler(@NotNull ModelScaler scaler) {
         this.scaler = Objects.requireNonNull(scaler);
+        pipeline.cullingScale(scaler.scale(this));
     }
 
     /**

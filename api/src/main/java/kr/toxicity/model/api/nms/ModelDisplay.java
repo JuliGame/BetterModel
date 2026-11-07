@@ -182,6 +182,16 @@ public interface ModelDisplay extends Identifiable {
     void viewRange(float range);
 
     /**
+     * Sets the size of the box the client culls this display with. A size of 0 disables culling.
+     *
+     * @param width the box width, in blocks
+     * @param height the box height, in blocks
+     * @since 3.5.1
+     */
+    default void cullingSize(float width, float height) {
+    }
+
+    /**
      * Sets the shadow radius of the display.
      *
      * @param radius the shadow radius
