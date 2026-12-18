@@ -301,7 +301,8 @@ private fun test(context: CommandContext<Audience>) {
         }
     }
     model.create(location.wrap()).run {
-        spawn(player.wrap())
+        // Animate before spawning so the spawn packet already carries the first frame instead of the rest pose.
         animate(animation, AnimationModifier(0, 0, AnimationIterator.Type.PLAY_ONCE), ::close)
+        spawn(player.wrap())
     }
 }

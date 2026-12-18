@@ -28,6 +28,8 @@ import java.util.function.BooleanSupplier;
 @ApiStatus.Internal
 public final class AnimationStateHandler<T extends Timed> {
 
+    private static final int SPAWN_HOLD_TICKS = 2;
+
     private final T initialValue;
     private final BiConsumer<T, T> setConsumer;
 
@@ -189,9 +191,9 @@ public final class AnimationStateHandler<T extends Timed> {
     public void addAnimation(@NotNull String name, @NotNull AnimationIterator<T> iterator, @NotNull AnimationModifier modifier, @NotNull Runnable removeTask) {
         var initialize = false;
         synchronized (animators) {
-            animators.put(name, new TreeIterator(name, iterator, modifier, removeTask), modifier.priority());
-            forceUpdate = true;
             initialize = currentIterator == null && afterKeyframe == null;
+            animators.put(name, new TreeIterator(name, iterator, modifier, removeTask, initialize), modifier.priority());
+            forceUpdate = true;
         }
         // ponytail: forceUpdate only kicks in on the next tick; RenderedBone#prepareInitialFrame needs
         // afterKeyframe set right now so the spawn packet carries the first pose.
@@ -252,8 +254,14 @@ public final class AnimationStateHandler<T extends Timed> {
         private boolean ended = false;
 
         private float time = 0;
+        private final boolean initial;
 
         public TreeIterator(String name, AnimationIterator<T> iterator, AnimationModifier modifier, Runnable removeTask) {
+            this(name, iterator, modifier, removeTask, false);
+        }
+
+        public TreeIterator(String name, AnimationIterator<T> iterator, AnimationModifier modifier, Runnable removeTask, boolean initial) {
+            this.initial = initial;
             animation = new RunningAnimation(name, iterator.type());
             this.iterator = iterator;
             this.modifier = modifier;
@@ -274,7 +282,11 @@ public final class AnimationStateHandler<T extends Timed> {
         public @NotNull T next() {
             if (!started) {
                 started = true;
-                time = (float) modifier.start() / MathUtil.MINECRAFT_TICKS_PER_SECOND;
+                // ponytail: the client snaps (doesn't interpolate) a display update that arrives before it
+                // rendered the display once, so on a fresh spawn hold the first pose a couple of ticks or the
+                // first segment of the animation is skipped.
+                var start = initial ? Math.max(modifier.start(), SPAWN_HOLD_TICKS) : modifier.start();
+                time = (float) start / MathUtil.MINECRAFT_TICKS_PER_SECOND;
                 return iterator.next();
             }
             if (!iterator.hasNext()) {
