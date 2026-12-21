@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * A record representing an animation configuration for a {@link Tracker}.
@@ -48,6 +49,7 @@ public record TrackerAnimation<T extends Tracker>(
     @NotNull Consumer<? super T> fallbackTask
 ) implements Comparable<TrackerAnimation<T>> {
 
+    private static final int DEFAULT_PRIORITY = Integer.MIN_VALUE;
     private static final Comparator<TrackerAnimation<?>> COMPARATOR = Comparator.comparing((TrackerAnimation<?> animation) -> animation.priority)
         .thenComparing(animation -> animation.name);
 
@@ -75,13 +77,30 @@ public record TrackerAnimation<T extends Tracker>(
         return play(tracker, () -> {});
     }
 
+    /**
+     * Plays this animation beneath every explicitly requested one.
+     * <p>
+     * Built-in animations are added when the first viewer arrives, which may be after the caller animated the tracker.
+     * With an equal priority the latest animation wins, so a looping "idle" would hide the requested one forever.
+     * </p>
+     */
+    boolean playDefault(@NotNull Tracker tracker) {
+        return play(tracker, () -> {}, m -> m.priority() != 0 ? m : new AnimationModifier(
+            m.predicate(), m.start(), m.end(), DEFAULT_PRIORITY, m.type(), m.speed(), m.override(), m.player()
+        ));
+    }
+
     boolean play(@NotNull Tracker tracker, @NotNull Runnable removeTask) {
+        return play(tracker, removeTask, m -> m);
+    }
+
+    private boolean play(@NotNull Tracker tracker, @NotNull Runnable removeTask, @NotNull UnaryOperator<AnimationModifier> mapper) {
         if (!targetClass.isInstance(tracker)) return false;
         var cast = targetClass.cast(tracker);
         if (!applyCondition.test(cast)) return false;
         var result = cast.animate(
             name,
-            modifierBuilder.apply(cast),
+            mapper.apply(modifierBuilder.apply(cast)),
             () -> {
                 this.removeTask.accept(cast);
                 removeTask.run();

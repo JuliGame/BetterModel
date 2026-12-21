@@ -36,6 +36,7 @@ public final class AnimationStateHandler<T extends Timed> {
     private final PriorityMap<String, TreeIterator> animators = new PriorityMap<>();
 
     private volatile boolean forceUpdate;
+    private volatile boolean ticked;
 
     @Getter
     private int delay;
@@ -111,6 +112,7 @@ public final class AnimationStateHandler<T extends Timed> {
      * @return keyframe has been shifted or not
      */
     public boolean tick(@NotNull Runnable ifEmpty) {
+        ticked = true;
         delay--;
         if (animators.isEmpty()) {
             ifEmpty.run();
@@ -191,7 +193,9 @@ public final class AnimationStateHandler<T extends Timed> {
     public void addAnimation(@NotNull String name, @NotNull AnimationIterator<T> iterator, @NotNull AnimationModifier modifier, @NotNull Runnable removeTask) {
         var initialize = false;
         synchronized (animators) {
-            initialize = currentIterator == null && afterKeyframe == null;
+            // Until the first tick nobody has seen a pose, so the latest animation still owns the first frame:
+            // a tracker may have queued its own "spawn" before the caller asked for something else.
+            initialize = !ticked || (currentIterator == null && afterKeyframe == null);
             animators.put(name, new TreeIterator(name, iterator, modifier, removeTask, initialize), modifier.priority());
             forceUpdate = true;
         }
@@ -199,8 +203,19 @@ public final class AnimationStateHandler<T extends Timed> {
         // afterKeyframe set right now so the spawn packet carries the first pose.
         if (initialize) {
             synchronized (animators) {
-                if (currentIterator == null && afterKeyframe == null) updateAnimation();
+                if (!ticked || (currentIterator == null && afterKeyframe == null)) updateAnimation();
             }
+        }
+    }
+
+    /**
+     * Checks this handler has an animation with given name
+     * @param name name
+     * @return whether the animation is queued or running
+     */
+    public boolean hasAnimation(@NotNull String name) {
+        synchronized (animators) {
+            return animators.get(name) != null;
         }
     }
 

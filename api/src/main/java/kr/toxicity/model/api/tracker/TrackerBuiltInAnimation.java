@@ -50,7 +50,11 @@ public final class TrackerBuiltInAnimation {
     }
 
     static void play(@NotNull Tracker tracker) {
-        BY_PRIORITY.forEach(animation -> animation.play(tracker));
+        BY_PRIORITY.forEach(animation -> {
+            // Already requested by name before the first viewer (e.g. a one-shot "idle"): keep the caller's one.
+            if (tracker.pipeline.matchTree(bone -> bone.hasAnimation(animation.name()))) return;
+            animation.playDefault(tracker);
+        });
     }
 
     /**

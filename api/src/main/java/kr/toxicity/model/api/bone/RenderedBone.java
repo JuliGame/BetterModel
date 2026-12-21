@@ -462,10 +462,19 @@ public final class RenderedBone implements BoneEventHandler {
         var type = modifier.type(animator.loop());
         var iterator = get != null ? get.iterator(type) : animator.emptyIterator(type);
         var state = getOrCreateState(modifier.player());
-        var initialize = state.state.runningAnimation() == null && state.state.afterKeyframe() == null;
+        var previousKeyframe = state.state.afterKeyframe();
         state.state.addAnimation(animator.name(), iterator, modifier, removeTask);
-        if (initialize) state.prepareInitialFrame();
+        if (state.state.afterKeyframe() != previousKeyframe) state.prepareInitialFrame();
         return true;
+    }
+
+    /**
+     * Checks this bone has an animation with given name
+     * @param name animation's name
+     * @return whether the animation is queued or running
+     */
+    public boolean hasAnimation(@NotNull String name) {
+        return globalState.state.hasAnimation(name);
     }
 
     public boolean replaceAnimation(@NotNull AnimationOverrideState overrideState, @NotNull String target, @NotNull BlueprintAnimation animator, @NotNull AnimationModifier modifier) {
